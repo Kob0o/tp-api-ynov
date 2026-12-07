@@ -3,12 +3,12 @@ package fr.ynov.catalogue.service;
 import fr.ynov.catalogue.model.Produit;
 import fr.ynov.catalogue.repository.ProduitRepository;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,38 +24,71 @@ public class ProduitService {
     }
 
     public Produit trouver(Long id) {
-        return repo.findById(id).get();
+        return repo.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable"));
     }
 
-    public Map<String, Object> creer(Produit p) {
+    public Produit creer(Produit p) {
+        p.setId(null);
         p.setDateCreation(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH'h'mm")));
-        repo.save(p);
-        Map<String, Object> resultat = new HashMap<>();
-        resultat.put("status", "ok");
-        resultat.put("message", "Produit cree");
-        resultat.put("data", p);
-        return resultat;
+        if (p.getStatutCode() == 0) {
+            p.setStatutCode(1);
+        }
+        return repo.save(p);
     }
 
-    public ResponseEntity<Object> modifier(Produit p) {
-        Produit sauve = repo.save(p);
-        return ResponseEntity.ok(sauve);
+    public Produit modifier(Long id, Produit p) {
+        Produit existant = trouver(id);
+        existant.setNomProduit(p.getNomProduit());
+        existant.setReference(p.getReference());
+        existant.setPrix_unitaire(p.getPrix_unitaire());
+        existant.setPrixAchat(p.getPrixAchat());
+        existant.setStock(p.getStock());
+        existant.setCategorie(p.getCategorie());
+        existant.setStatutCode(p.getStatutCode());
+        return repo.save(existant);
+    }
+
+    public void supprimer(Long id) {
+        if (!repo.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable");
+        }
+        repo.deleteById(id);
     }
 
     public List<Produit> chercher(String categorie, String motCle) {
-        List<Produit> resultat = new ArrayList<>();
-        for (Produit p : repo.findAll()) {
-            boolean ok = true;
-            if (categorie != null && !categorie.equals(p.getCategorie())) {
-                ok = false;
-            }
-            if (motCle != null && !p.getNomProduit().toLowerCase().contains(motCle.toLowerCase())) {
-                ok = false;
-            }
-            if (ok) {
-                resultat.add(p);
-            }
+        return repo.rechercher(categorie, motCle);
+    }
+
+    public Map<String, Object> decrementerStock(Long id, int qte) {
+        if (qte <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La quantite doit etre positive");
         }
+
+        Produit p = trouver(id);
+        if (p.getStock() < qte) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock insuffisant");
+        }
+
+        p.setStock(p.getStock() - qte);
+        repo.save(p);
+
+        Map<String, Object> resultat = new HashMap<>();
+        resultat.put("id", p.getId());
+        resultat.put("stockRestant", p.getStock());
         return resultat;
+    }
+
+    public Map<String, Object> statistiques() {
+        List<Produit> produits = repo.findAll();
+        double valeurStock = 0;
+        for (Produit p : produits) {
+            valeurStock = valeurStock + p.getPrixAchat() * p.getStock();
+        }
+
+        Map<String, Object> stats = new HashMap<>();
+        stats.put("nombreProduits", produits.size());
+        stats.put("valeurStockAuPrixAchat", valeurStock);
+        return stats;
     }
 }

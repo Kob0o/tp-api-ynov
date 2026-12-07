@@ -1,103 +1,73 @@
 package fr.ynov.catalogue.controller;
 
 import fr.ynov.catalogue.model.Produit;
-import fr.ynov.catalogue.repository.ProduitRepository;
 import fr.ynov.catalogue.service.ProduitService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import java.util.HashMap;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
 @RestController
+@RequestMapping("/api/produits")
 public class ProduitController {
 
     @Autowired
     ProduitService service;
 
-    @Autowired
-    ProduitRepository repo;
-
-    @Value("${spring.datasource.url}")
-    String urlBase;
-
-    @Value("${spring.datasource.username}")
-    String utilisateurBase;
-
-    @GetMapping("/api/getAllProduits")
-    public List<Produit> getAllProduits() {
+    @GetMapping
+    public List<Produit> getAll(
+            @RequestParam(required = false) String categorie,
+            @RequestParam(required = false) String q) {
+        if (categorie != null || q != null) {
+            return service.chercher(categorie, q);
+        }
         return service.tous();
     }
 
-    @GetMapping("/api/getProduitById")
-    public Object getProduitById(@RequestParam Long id) {
-        try {
-            return service.trouver(id);
-        } catch (Exception e) {
-            Map<String, Object> erreur = new HashMap<>();
-            erreur.put("status", "error");
-            erreur.put("message", e.toString());
-            return erreur;
-        }
+    @GetMapping("/{id}")
+    public Produit getById(@PathVariable Long id) {
+        return service.trouver(id);
     }
 
-    @PostMapping("/api/createProduit")
-    public Map<String, Object> createProduit(@RequestBody Produit produit) {
-        return service.creer(produit);
+    @PostMapping
+    public ResponseEntity<Produit> create(@RequestBody Produit produit) {
+        Produit cree = service.creer(produit);
+        URI location = ServletUriComponentsBuilder
+                .fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(cree.getId())
+                .toUri();
+        return ResponseEntity.created(location).body(cree);
     }
 
-    @PostMapping("/api/updateProduit")
-    public ResponseEntity<Object> updateProduit(@RequestBody Produit produit) {
-        return service.modifier(produit);
+    @PutMapping("/{id}")
+    public Produit update(@PathVariable Long id, @RequestBody Produit produit) {
+        return service.modifier(id, produit);
     }
 
-    @GetMapping("/api/deleteProduit")
-    public String deleteProduit(@RequestParam Long id) {
-        repo.deleteById(id);
-        return "Produit supprime";
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        service.supprimer(id);
+        return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/api/searchProduits")
-    public List<Produit> searchProduits(@RequestBody Map<String, String> criteres) {
-        return service.chercher(criteres.get("categorie"), criteres.get("motCle"));
-    }
-
-    @GetMapping("/api/Produit/decrementerStock")
-    public Object decrementerStock(@RequestParam Long id, @RequestParam int qte) {
-        Produit p = repo.findById(id).get();
-        p.setStock(p.getStock() - qte);
-        repo.save(p);
-        Map<String, Object> resultat = new HashMap<>();
-        resultat.put("status", "ok");
-        resultat.put("stock_restant", p.getStock());
-        return resultat;
-    }
-
-    @GetMapping("/api/tout")
-    public Map<String, Object> tout() {
-        List<Produit> produits = repo.findAll();
-        double valeurStock = 0;
-        for (Produit p : produits) {
-            valeurStock = valeurStock + p.getPrixAchat() * p.getStock();
-        }
-        Map<String, Object> statistiques = new HashMap<>();
-        statistiques.put("nombreProduits", produits.size());
-        statistiques.put("valeurStockAuPrixAchat", valeurStock);
-        Map<String, Object> configuration = new HashMap<>();
-        configuration.put("baseDeDonnees", urlBase);
-        configuration.put("utilisateurTechnique", utilisateurBase);
-        configuration.put("versionJava", System.getProperty("java.version"));
-        Map<String, Object> resultat = new HashMap<>();
-        resultat.put("produits", produits);
-        resultat.put("statistiques", statistiques);
-        resultat.put("configuration", configuration);
-        return resultat;
+    // Action metier = sous-ressource (vu en cours)
+    @PostMapping("/{id}/stock-decrement")
+    public Map<String, Object> decrementerStock(
+            @PathVariable Long id,
+            @RequestParam int qte) {
+        return service.decrementerStock(id, qte);
     }
 }
